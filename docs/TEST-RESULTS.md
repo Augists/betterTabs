@@ -20,3 +20,10 @@
 - Chromium 与 Firefox 构建完成；`web-ext lint --source-dir dist-firefox`：0 错误、2 条既有 React DOM `innerHTML` 警告。
 - Firefox 157.0.1 使用独立临时配置与临时附加组件实测：`tabs.create({ pinned: true })` 返回 `pinned=true`，普通扩展标签经 `tabs.update({ pinned: true })` 后也返回 `pinned=true`。测试配置及测试书签已删除。
 - 当前环境没有 Chrome/Chromium 可执行文件或已连接的 Chrome 测试实例，Chrome 的可视标签栏位置仍需按 `TESTING.md` 第 2 项本机确认。
+
+## 2026-10-09 资料库多列布局
+
+- `npm test` 等效运行：44 项通过；新增列数设置的消息边界、规范化与持久化测试。
+- Chromium 与 Firefox 构建完成；`web-ext lint --source-dir dist-firefox`：0 错误、2 条既有 React DOM `innerHTML` 警告。
+- 浏览器页面实测：1500 px 宽度下单列、双列、三列按钮分别生成 1、2、3 个网格列；选择三列后刷新仍保持该设置。
+- 响应式实测：三列设置在 1100 px 自动降为两列，在 620 px 自动降为一列；工具栏没有页面或自身横向溢出，控制台无警告或错误。

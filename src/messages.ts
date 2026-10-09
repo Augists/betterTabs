@@ -132,19 +132,22 @@ export function validateMessage(value: unknown): Message {
     case "settings":
       valid =
         object(m.settings) &&
-        Object.entries(m.settings).every(([k, v]) =>
-          [
-            "includePinned",
-            "keepRestored",
-            "newWindow",
-            "dedupe",
-            "popup",
-          ].includes(k)
-            ? typeof v === "boolean"
-            : k === "theme"
-              ? ["light", "dark", "system"].includes(String(v))
-              : k === "excluded" && typeof v === "string" && v.length <= 20000,
-        );
+        Object.entries(m.settings).every(([k, v]) => {
+          if (
+            [
+              "includePinned",
+              "keepRestored",
+              "newWindow",
+              "dedupe",
+              "popup",
+            ].includes(k)
+          )
+            return typeof v === "boolean";
+          if (k === "columns") return v === 1 || v === 2 || v === 3;
+          if (k === "theme")
+            return ["light", "dark", "system"].includes(String(v));
+          return k === "excluded" && typeof v === "string" && v.length <= 20000;
+        });
       break;
     case "import":
     case "import-backup":

@@ -37,6 +37,7 @@ export type Settings = {
   dedupe: boolean;
   excluded: string;
   popup: boolean;
+  columns: 1 | 2 | 3;
   theme: "light" | "dark" | "system";
 };
 export const defaults: Settings = {
@@ -46,6 +47,7 @@ export const defaults: Settings = {
   dedupe: true,
   excluded: "",
   popup: false,
+  columns: 1,
   theme: "light",
 };
 export type Snapshot = {
@@ -114,6 +116,8 @@ export function normalizeSettings(raw: unknown): Settings {
   ] as const) {
     if (typeof value[key] === "boolean") settings[key] = value[key];
   }
+  if (value.columns === 1 || value.columns === 2 || value.columns === 3)
+    settings.columns = value.columns;
   if (typeof value.excluded === "string") settings.excluded = value.excluded;
   if (["light", "dark", "system"].includes(String(value.theme)))
     settings.theme = value.theme as Settings["theme"];

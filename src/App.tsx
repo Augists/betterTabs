@@ -15,6 +15,8 @@ import {
   ChevronRight,
   Circle,
   Cloud,
+  Columns2,
+  Columns3,
   Copy,
   Download,
   Folder,
@@ -25,6 +27,7 @@ import {
   Moon,
   MoreHorizontal,
   Plus,
+  Rows3,
   Search,
   Settings2,
   ShieldCheck,
@@ -620,6 +623,33 @@ export default function App() {
               )}
             </div>
             <div className="tools">
+              <div
+                className="layout-switcher"
+                role="group"
+                aria-label="分组列数"
+              >
+                {(
+                  [
+                    [Rows3, 1, "单列"],
+                    [Columns2, 2, "双列"],
+                    [Columns3, 3, "三列"],
+                  ] as const
+                ).map(([Icon, columns, label]) => (
+                  <B
+                    key={columns}
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`${label}布局`}
+                    aria-pressed={data.settings.columns === columns}
+                    title={`${label}布局`}
+                    disabled={busy}
+                    onClick={() => void settings({ columns })}
+                  >
+                    <Icon />
+                  </B>
+                ))}
+              </div>
               <B
                 variant="ghost"
                 size="sm"
@@ -699,7 +729,10 @@ export default function App() {
               <button onClick={() => setSelected([])}>取消选择</button>
             </div>
           )}
-          <div className="group-list" aria-busy={loading || busy}>
+          <div
+            className={`group-list columns-${data.settings.columns}`}
+            aria-busy={loading || busy}
+          >
             {loading ? (
               <div className="empty-state">正在读取书签…</div>
             ) : groups.length === 0 ? (
@@ -1617,4 +1650,3 @@ export default function App() {
     </div>
   );
 }
-

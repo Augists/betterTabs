@@ -83,7 +83,7 @@ export async function demoRequest(m: any): Promise<any> {
       s.settings = normalizeSettings(s.settings);
       return structuredClone(s);
     case "settings":
-      s.settings = { ...s.settings, ...m.settings };
+      s.settings = normalizeSettings({ ...s.settings, ...m.settings });
       break;
     case "create": {
       const newGroup = make(m.title || "新建标签组", "", []);

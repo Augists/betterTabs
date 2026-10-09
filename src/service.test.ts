@@ -17,7 +17,7 @@ describe('extension messaging boundary', () => {
   });
   it('rejects malformed or overbroad mutations before invoking Chrome', async () => {
     const {api}=fixture(), worker=registerBackground(api);
-    for(const m of [null, {},{type:'archive',scope:'bogus'},{type:'move',from:'a',to:'b',ids:'all'},{type:'patch',id:'a',patch:{items:{}}},{type:'settings',settings:{includePinned:'yes'}}]) await expect(worker.dispatch(m)).rejects.toThrow();
+    for(const m of [null, {},{type:'archive',scope:'bogus'},{type:'move',from:'a',to:'b',ids:'all'},{type:'patch',id:'a',patch:{items:{}}},{type:'settings',settings:{includePinned:'yes'}},{type:'settings',settings:{columns:4}}]) await expect(worker.dispatch(m)).rejects.toThrow();
     expect(api.tabs.remove).not.toHaveBeenCalled();expect(api.bookmarks.create).not.toHaveBeenCalled();
   });
   it('handles the actual callback listener and keeps the response channel open', async () => {
@@ -53,6 +53,11 @@ describe('extension messaging boundary', () => {
     const {api,storage}=fixture();storage.settings={popup:true};const worker=registerBackground(api);
     api.runtime.onStartup.emit();await worker.idle();
     expect(api.action.setPopup).toHaveBeenCalledWith({popup:'index.html?popup=1'});
+  });
+  it('persists a supported library column count',async()=>{
+    const {api,storage}=fixture();const worker=registerBackground(api);
+    await worker.dispatch({type:'settings',settings:{columns:3}});
+    expect(storage.settings.columns).toBe(3);
   });
   it('unknown keyboard commands never archive tabs',async()=>{
     const {api}=fixture();const worker=registerBackground(api);api.commands.onCommand.emit('unknown');await worker.idle();expect(api.tabs.remove).not.toHaveBeenCalled();
@@ -91,7 +96,8 @@ describe('bookmarks portability and ordering',()=>{
     const {api,repo}=fixture();const id=await repo.create('G',[]);const meta=(await api.bookmarks.getChildren(id))[0];await api.bookmarks.update(meta.id,{url:meta.url+'broken'});expect((await repo.group(id)).meta.locked).toBe(true);await expect(repo.trash(id)).rejects.toThrow();
   });
   it('migrates legacy settings and ignores corrupted values',()=>{
-    expect(normalizeSettings({design:'radix',theme:'unknown',excluded:55,popup:'yes'})).toMatchObject({theme:'light',excluded:'',popup:false});
+    expect(normalizeSettings({design:'radix',theme:'unknown',excluded:55,popup:'yes',columns:4})).toMatchObject({theme:'light',excluded:'',popup:false,columns:1});
+    expect(normalizeSettings({columns:3}).columns).toBe(3);
   });
 });
 
