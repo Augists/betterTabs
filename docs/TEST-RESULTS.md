@@ -13,3 +13,10 @@
 - Chromium CRX：沿用本机私钥签署，`verify-release.ps1` 核查 CRX3 与版本结构通过；普通 Windows 用户不能将其作为商店安装替代品。
 
 真实 API 自检入口：设置与偏好 → 运行浏览器自检。自动化测试使用内存 API 模型，不替代各浏览器真实生命周期、界面或跨设备测试。
+
+## 2026-10-09 资料库标签位置修复
+
+- `npm test` 等效运行：43 项通过；新增创建固定资料库标签，以及复用并重新固定已有资料库标签的测试。
+- Chromium 与 Firefox 构建完成；`web-ext lint --source-dir dist-firefox`：0 错误、2 条既有 React DOM `innerHTML` 警告。
+- Firefox 157.0.1 使用独立临时配置与临时附加组件实测：`tabs.create({ pinned: true })` 返回 `pinned=true`，普通扩展标签经 `tabs.update({ pinned: true })` 后也返回 `pinned=true`。测试配置及测试书签已删除。
+- 当前环境没有 Chrome/Chromium 可执行文件或已连接的 Chrome 测试实例，Chrome 的可视标签栏位置仍需按 `TESTING.md` 第 2 项本机确认。

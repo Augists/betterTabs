@@ -466,12 +466,14 @@ export class Repository {
     if (existing?.id) {
       await this.api.tabs.update(existing.id, {
         active: true,
+        pinned: true,
         ...(query ? { url: `${url}?q=${encodeURIComponent(query)}` } : {}),
       });
       await this.api.windows.update(existing.windowId, { focused: true });
     } else
       await this.api.tabs.create({
         url: query ? `${url}?q=${encodeURIComponent(query)}` : url,
+        pinned: true,
       });
   }
   async importText(text: string) {

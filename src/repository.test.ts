@@ -165,6 +165,37 @@ describe("restoration and organization", () => {
     expect(api.bookmarks.move).not.toHaveBeenCalled();
   });
 });
+describe("library tab placement", () => {
+  it("opens the library as a pinned tab", async () => {
+    const { repo, api } = fixture();
+    await repo.openLibrary();
+    expect(api.tabs.create).toHaveBeenCalledWith({
+      url: "chrome-extension://test/index.html",
+      pinned: true,
+    });
+  });
+  it("reuses and pins an existing unpinned library tab", async () => {
+    const { repo, api, tabs } = fixture();
+    tabs.push({
+      id: 12,
+      windowId: 2,
+      index: 4,
+      title: "栖签",
+      url: "chrome-extension://test/index.html",
+      active: false,
+      highlighted: false,
+      groupId: -1,
+    });
+    await repo.openLibrary("design notes");
+    expect(api.tabs.create).not.toHaveBeenCalled();
+    expect(api.tabs.update).toHaveBeenCalledWith(12, {
+      active: true,
+      pinned: true,
+      url: "chrome-extension://test/index.html?q=design%20notes",
+    });
+    expect(api.windows.update).toHaveBeenCalledWith(2, { focused: true });
+  });
+});
 describe("portable import and export", () => {
   it("preserves pipes in titles and empty-line group boundaries", () => {
     const result = parseText("https://a.test/ | A | B\r\n\r\nhttps://b.test/");
