@@ -1,4 +1,4 @@
-param([string]$Version = '0.3.0')
+param([string]$Version = '0.3.1')
 
 $workspace = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $dist = (Resolve-Path -LiteralPath (Join-Path $workspace 'dist')).Path

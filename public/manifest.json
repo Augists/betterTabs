@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "栖签 — 标签归档",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "minimum_chrome_version": "134",
   "description": "把标签整理进专用书签文件夹，通过浏览器书签同步跨设备访问。",
   "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },

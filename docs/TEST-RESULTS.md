@@ -27,3 +27,11 @@
 - Chromium 与 Firefox 构建完成；`web-ext lint --source-dir dist-firefox`：0 错误、2 条既有 React DOM `innerHTML` 警告。
 - 浏览器页面实测：1500 px 宽度下单列、双列、三列按钮分别生成 1、2、3 个网格列；选择三列后刷新仍保持该设置。
 - 响应式实测：三列设置在 1100 px 自动降为两列，在 620 px 自动降为一列；工具栏没有页面或自身横向溢出，控制台无警告或错误。
+
+## 2026-10-31 v0.3.1 测试发布
+
+- 发布内容：资料库标签固定与复用，以及一至三列持久布局和窄屏自动降列。
+- Firefox 附件仍为未签名测试包，只能通过 `about:debugging` 临时加载；Chrome/Edge 附件需解压后在开发者模式加载。
+- `npm ci` 与 `npm test` 通过，44 项测试全部成功；`npm audit --omit=dev` 报告 0 个生产依赖漏洞。
+- `npm run package:github` 通过，Chromium 与 Firefox manifest 均为 0.3.1；两个附件均确认是真正的 ZIP、可完整解压，且 `SHA256SUMS.txt` 校验通过。
+- `web-ext lint --source-dir dist-firefox`：0 错误、2 条既有 React DOM `innerHTML` 打包警告。

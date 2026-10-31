@@ -1,6 +1,6 @@
-import { readFile, readdir, mkdir, writeFile } from 'node:fs/promises';
+import { readFile, readdir, mkdir, rm, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 
 const version = JSON.parse(await readFile('package.json', 'utf8')).version;
@@ -13,7 +13,9 @@ for (const [dir, target] of [
   if (manifest.version !== version) throw new Error(`${dir}: manifest version differs`);
   const entries = await readdir(dir);
   if (!entries.includes('background.js') || !entries.includes('index.html')) throw new Error(`${dir}: incomplete build`);
-  execFileSync('tar', ['-a', '-cf', `release/${target}`, '-C', dir, ...entries], { stdio: 'inherit' });
+  const targetPath = resolve('release', target);
+  await rm(targetPath, { force: true });
+  execFileSync('bsdtar', ['-a', '-cf', targetPath, '-C', dir, ...entries], { stdio: 'inherit' });
   console.log(`release/${target}`);
 }
 const files = [`Qiqian-${version}-Chromium-Chrome-Edge.zip`, `Qiqian-${version}-Firefox-unsigned.zip`];

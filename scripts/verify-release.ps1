@@ -1,4 +1,4 @@
-param([string]$Version = '0.3.0')
+param([string]$Version = '0.3.1')
 
 Add-Type -AssemblyName System.IO.Compression
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -48,5 +48,4 @@ if ($offset -ge $crx.Length) { throw 'CRX3 payload is empty' }
 $stream = [System.IO.MemoryStream]::new($crx, $offset, $crx.Length - $offset, $false)
 $archive = [System.IO.Compression.ZipArchive]::new($stream, [System.IO.Compression.ZipArchiveMode]::Read)
 try { Test-Entries $archive 'Signed CRX3' } finally { $archive.Dispose(); $stream.Dispose() }
-
 
