@@ -227,6 +227,27 @@ export class Repository {
     }
     await this.writeMeta(id, { ...g.meta, ...patch });
   }
+  async renameItem(groupId: string, itemId: string, title: string) {
+    const g = await this.group(groupId);
+    if (g.meta.locked) throw new Error("请先解锁此组。");
+    const item = g.items.find((t) => t.id === itemId);
+    if (!item) throw new Error("条目不存在。");
+    const nextTitle = title.trim();
+    if (!nextTitle) throw new Error("标题不能为空。");
+    await this.api.bookmarks.update(itemId, { title: nextTitle });
+  }
+  private pruneItemsMeta(
+    itemsMeta: Record<string, Partial<Item>> | undefined,
+    remainingUrls: Set<string>,
+  ): { next: Record<string, Partial<Item>>; changed: boolean } {
+    const next: Record<string, Partial<Item>> = {};
+    let changed = false;
+    for (const [url, state] of Object.entries(itemsMeta ?? {})) {
+      if (remainingUrls.has(url)) next[url] = state;
+      else changed = true;
+    }
+    return { next, changed };
+  }
   async trash(id: string, itemIds?: string[]) {
     const g = await this.group(id);
     if (g.meta.locked) throw new Error("锁定组不能删除。");
@@ -238,12 +259,20 @@ export class Repository {
     }
     const items = g.items.filter((t) => itemIds.includes(t.id));
     if (!items.length) return;
+    const movedMeta: Record<string, Partial<Item>> = {};
+    for (const t of items)
+      if (g.meta.items?.[t.url]) movedMeta[t.url] = g.meta.items[t.url];
     const destination = await this.create(`来自 ${g.title}`, [], {
       trashed: true,
-      items: g.meta.items,
+      items: movedMeta,
     });
     for (const t of items)
       await this.api.bookmarks.move(t.id, { parentId: destination });
+    const remainingUrls = new Set(
+      g.items.filter((t) => !itemIds.includes(t.id)).map((t) => t.url),
+    );
+    const pruned = this.pruneItemsMeta(g.meta.items, remainingUrls);
+    if (pruned.changed) await this.writeMeta(g.id, { ...g.meta, items: pruned.next });
   }
   async move(
     fromId: string,
@@ -282,12 +311,22 @@ export class Repository {
       });
       if (!beforeId && i !== undefined) i++;
     }
+    if (fromId !== toId && items.length) {
+      const movedIds = new Set(items.map((t) => t.id));
+      const remainingUrls = new Set(
+        from.items.filter((t) => !movedIds.has(t.id)).map((t) => t.url),
+      );
+      const pruned = this.pruneItemsMeta(from.meta.items, remainingUrls);
+      if (pruned.changed)
+        await this.writeMeta(from.id, { ...from.meta, items: pruned.next });
+    }
   }
   async restore(
     id: string,
     ids?: string[],
     newWindow?: boolean,
     destinationWindow?: number,
+    keep?: boolean,
   ) {
     const g = await this.group(id),
       settings = await this.settings();
@@ -324,24 +363,53 @@ export class Repository {
             ...(nativeGroups.get(t.item.native.key) ?? []),
             t,
           ]);
-      for (const entries of nativeGroups.values()) {
-        const gid = await this.api.tabs.group({
-          tabIds: entries.map((t) => t.tabId) as [number, ...number[]],
-        });
-        await this.api.tabGroups.update(gid, {
-          title: entries[0].item.native!.title,
-          color: entries[0].item.native!.color,
-        });
+      if (nativeGroups.size && this.api.tabs?.group && this.api.tabGroups?.update) {
+        for (const entries of nativeGroups.values()) {
+          const gid = await this.api.tabs.group({
+            tabIds: entries.map((t) => t.tabId) as [number, ...number[]],
+          });
+          await this.api.tabGroups.update(gid, {
+            title: entries[0].item.native!.title,
+            color: entries[0].item.native!.color,
+          });
+        }
       }
     } catch (error) {
       throw new Error(`恢复未全部完成，归档仍保留：${String(error)}`);
     }
-    if (!settings.keepRestored && !g.meta.locked && !g.meta.trashed) {
-      for (const t of opened) {
-        const latest = await this.group(id);
-        if (latest.meta.locked) break;
-        const now = latest.items.find((i) => i.id === t.item.id);
-        if (now?.url === t.item.url) await this.api.bookmarks.remove(t.item.id);
+    const shouldKeep = keep ?? settings.keepRestored;
+    if (!shouldKeep && !g.meta.locked && !g.meta.trashed) {
+      const children = await this.api.bookmarks.getChildren(id);
+      const metaNode = children.find((n) => n.url?.startsWith(META_URL));
+      const latestMeta = readMeta(metaNode?.url);
+      const isLocked = latestMeta ? !!latestMeta.locked : !!metaNode;
+      if (!isLocked) {
+        const byId = new Map(children.map((n) => [n.id, n]));
+        const removedIds = new Set<string>();
+        for (const t of opened) {
+          const now = byId.get(t.item.id);
+          if (now?.url === t.item.url) {
+            await this.api.bookmarks.remove(t.item.id);
+            removedIds.add(t.item.id);
+          }
+        }
+        if (removedIds.size && latestMeta?.items) {
+          const remainingUrls = new Set(
+            children
+              .filter(
+                (n) =>
+                  n.url &&
+                  !n.url.startsWith(META_URL) &&
+                  n.url !== this.markerUrl &&
+                  !removedIds.has(n.id),
+              )
+              .map((n) => n.url!),
+          );
+          const pruned = this.pruneItemsMeta(latestMeta.items, remainingUrls);
+          if (pruned.changed) {
+            await this.writeMeta(id, { ...latestMeta, items: pruned.next });
+          }
+        }
       }
     }
     return opened.length;
@@ -408,11 +476,16 @@ export class Repository {
       return { saved: 0, closed: 0 };
     }
     const archiveKey = crypto.randomUUID();
+    const groupCache = new Map<number, chrome.tabGroups.TabGroup>();
     const items: Pick<Item, "title" | "url" | "native">[] = [];
     for (const t of selected) {
       let native: Item["native"];
-      if (t.groupId !== undefined && t.groupId >= 0) {
-        const g = await this.api.tabGroups.get(t.groupId);
+      if (t.groupId !== undefined && t.groupId >= 0 && this.api.tabGroups?.get) {
+        let g = groupCache.get(t.groupId);
+        if (!g) {
+          g = await this.api.tabGroups.get(t.groupId);
+          groupCache.set(t.groupId, g);
+        }
         native = {
           key: `${archiveKey}-${t.windowId}-${t.groupId}`,
           title: g.title || "",

@@ -6,75 +6,198 @@ import {
   normalizeSettings,
   type Snapshot,
   type Group,
+  type Item,
+  type Meta,
 } from "./model";
+
+type SeedLink = [
+  string,
+  string,
+  Partial<Pick<Item, "starred" | "quick" | "task" | "native">>?,
+];
+
 const make = (
   title: string,
   folder: string,
-  links: [string, string][],
-  extra = {},
-): Group => ({
-  id: crypto.randomUUID(),
-  rootId: "demo",
-  title,
-  meta: { ...freshMeta(), folder, ...extra },
-  items: links.map(([title, url]) => ({ id: crypto.randomUUID(), title, url })),
-});
+  links: SeedLink[],
+  extra: Partial<Meta> = {},
+): Group => {
+  const metaItems: Record<string, Partial<Item>> = {};
+  const items: Item[] = links.map(([linkTitle, url, itemExtra]) => {
+    if (itemExtra) metaItems[url] = itemExtra;
+    return {
+      id: crypto.randomUUID(),
+      title: linkTitle,
+      url,
+      ...itemExtra,
+    };
+  });
+  return {
+    id: crypto.randomUUID(),
+    rootId: "demo",
+    title,
+    meta: { ...freshMeta(), folder, items: metaItems, ...extra },
+    items,
+  };
+};
+
 export const seed = (): Snapshot => ({
   demo: true,
   roots: [],
-  settings: defaults,
+  settings: { ...defaults, columns: 2, theme: "dark" },
   groups: [
     make(
-      "让灵感有迹可循",
-      "设计灵感",
+      "前端架构与排版参考",
+      "设计与排版",
       [
-        ["shadcn/ui — 为你的想法搭建界面", "https://ui.shadcn.com/"],
-        ["Layers — A home for your design work", "https://layers.to/"],
-        ["Radix Themes · 用细节定义体验", "https://www.radix-ui.com/themes"],
-        ["对好设计保持好奇心 — Awwwards", "https://www.awwwards.com/"],
+        [
+          "Practical Typography — 现代网页排版指南",
+          "https://practicaltypography.com/",
+          { starred: true },
+        ],
+        [
+          "Rauno Freiberg — Web Interface Guidelines",
+          "https://rauno.me/craft",
+          { quick: true, task: "todo" },
+        ],
+        [
+          "Emil Kowalski — Why animations matter in UI",
+          "https://emilkowal.ski/ui/great-animations",
+          { native: { key: "g1", title: "动效参考", color: "blue" } },
+        ],
+        [
+          "Linear Design — Crafting calm software",
+          "https://linear.app/method",
+          { native: { key: "g1", title: "动效参考", color: "blue" } },
+        ],
+        [
+          "Radix Primitives — Dialog & Accessibility",
+          "https://www.radix-ui.com/primitives",
+          { task: "done" },
+        ],
       ],
-      { starred: true, quick: true, note: "下一次设计探索，从这里继续。" },
+      {
+        starred: true,
+        quick: true,
+        created: Date.now() - 1000 * 60 * 35,
+        note: "重构前端时重点参考：减少多余边框和装饰，先确定字号层级和留白节奏。",
+      },
     ),
     make(
-      "这周想读的东西",
+      "浏览器扩展 MV3 踩坑记录",
+      "研发文档",
+      [
+        [
+          "Chrome Bookmarks API — Sync & Folder Types",
+          "https://developer.chrome.com/docs/extensions/reference/api/bookmarks",
+          { task: "todo", starred: true },
+        ],
+        [
+          "MDN — Manifest V3 migration & Firefox differences",
+          "https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Develop_extensions_for_Firefox_for_Android",
+          { native: { key: "g2", title: "Firefox", color: "orange" } },
+        ],
+        [
+          "Chrome tabGroups API — Grouping & Colors",
+          "https://developer.chrome.com/docs/extensions/reference/api/tabGroups",
+        ],
+        [
+          "Vitest — Fast Unit Test Framework",
+          "https://vitest.dev/guide/",
+          { task: "done" },
+        ],
+      ],
+      {
+        locked: true,
+        created: Date.now() - 1000 * 60 * 60 * 6,
+        note: "锁定常驻参考组：恢复标签时不会移除书签。",
+      },
+    ),
+    make(
+      "周末深度阅读清单",
       "稍后阅读",
       [
-        ["The creative process is a practice", "https://www.are.na/"],
-        ["构建更好的 Web · web.dev", "https://web.dev/"],
-        ["A little room for a new idea", "https://www.notion.so/"],
+        [
+          "Local-First Software: You Own Your Data, in spite of the Cloud",
+          "https://www.inkandswitch.com/local-first/",
+          { task: "todo", quick: true },
+        ],
+        [
+          "SQLite as an Application File Format",
+          "https://www.sqlite.org/appfileformat.html",
+        ],
+        [
+          "Things 3 — Design Notes & Craft",
+          "https://culturedcode.com/things/",
+        ],
       ],
-      { created: Date.now() - 86400000 },
+      {
+        created: Date.now() - 1000 * 60 * 60 * 27,
+      },
     ),
     make(
-      "BetterTab · 开发参考",
-      "工作",
+      "京都秋季行程备忘",
+      "生活",
       [
         [
-          "Chrome Extensions — 开发者文档",
-          "https://developer.chrome.com/docs/extensions/",
+          "惠文社一乘寺店 — 京都独立书店",
+          "https://www.keibunsha-books.com/",
+          { starred: true },
         ],
-        ["React · The library for user interfaces", "https://react.dev/"],
         [
-          "TypeScript — JavaScript with syntax for types",
-          "https://www.typescriptlang.org/",
+          "JR West — 关西广域周游券路线图",
+          "https://www.westjr.co.jp/global/sc/",
+        ],
+        [
+          "鸭川沿岸散步与咖啡店地图",
+          "https://maps.google.com/?q=Kamogawa+Kyoto",
         ],
       ],
-      { locked: true, created: Date.now() - 172800000 },
+      {
+        created: Date.now() - 1000 * 60 * 60 * 52,
+      },
+    ),
+    make(
+      "已过期的临时比价标签",
+      "生活",
+      [
+        ["机械键盘轴体参数对照表", "https://example.com/switches"],
+        ["显示器色域评测合集", "https://example.com/monitors"],
+      ],
+      {
+        trashed: true,
+        created: Date.now() - 1000 * 60 * 60 * 96,
+      },
     ),
   ],
 });
-let state: Snapshot;
-function get() {
+
+let state: Snapshot | undefined;
+
+function get(): Snapshot {
   if (!state) {
     try {
-      state =
-        JSON.parse(localStorage.getItem("bettertab-demo") || "null") || seed();
+      const saved = JSON.parse(
+        localStorage.getItem("bettertab-demo") || "null",
+      );
+      if (saved && Array.isArray(saved.groups)) {
+        state = saved;
+      } else {
+        state = seed();
+      }
     } catch {
       state = seed();
     }
   }
-  return state;
+  return state!;
 }
+
+export function resetDemoData(): Snapshot {
+  state = seed();
+  localStorage.setItem("bettertab-demo", JSON.stringify(state));
+  return structuredClone(state);
+}
+
 export async function demoRequest(m: any): Promise<any> {
   const s = get();
   const g = s.groups.find((g) => g.id === m.id);
@@ -97,7 +220,7 @@ export async function demoRequest(m: any): Promise<any> {
           g.meta.locked &&
           (m.title || Object.keys(m.patch).some((k) => k !== "locked"))
         )
-          throw new Error("请先解锁。");
+          throw new Error("请先解锁此分组。");
         g.meta = { ...g.meta, ...m.patch };
         if (m.title) g.title = m.title;
       }
@@ -110,6 +233,18 @@ export async function demoRequest(m: any): Promise<any> {
         };
         g.items = g.items.map((t) =>
           t.url === m.url ? { ...t, ...m.patch } : t,
+        );
+      }
+      break;
+    case "rename-item":
+      if (g) {
+        if (g.meta.locked) throw new Error("请先解锁此组。");
+        const nextTitle = String(m.title || "").trim();
+        if (!nextTitle) throw new Error("标题不能为空。");
+        const exists = g.items.some((t) => t.id === m.itemId);
+        if (!exists) throw new Error("条目不存在。");
+        g.items = g.items.map((t) =>
+          t.id === m.itemId ? { ...t, title: nextTitle } : t,
         );
       }
       break;
@@ -142,11 +277,8 @@ export async function demoRequest(m: any): Promise<any> {
       const a = s.groups.find((x) => x.id === m.id);
       if (a) {
         s.groups = s.groups.filter((x) => x !== a);
-        s.groups.splice(
-          s.groups.findIndex((x) => x.id === m.before),
-          0,
-          a,
-        );
+        const idx = s.groups.findIndex((x) => x.id === m.before);
+        s.groups.splice(idx < 0 ? 0 : idx, 0, a);
       }
       break;
     }
@@ -176,20 +308,25 @@ export async function demoRequest(m: any): Promise<any> {
       }
       break;
     case "diagnostics":
-      throw new Error("请在 Chrome 扩展中运行自检。");
+      throw new Error("请在已加载的浏览器扩展中运行自检。");
+    case "return-tab":
+      return { switched: false, demo: true };
     case "restore":
-      throw new Error(
-        "这是界面样例。真实标签恢复请在 Chrome 加载 dist 扩展后体验。",
-      );
+      throw new Error("当前为演示模式：加载扩展后可直接恢复真实浏览器标签。");
     case "archive":
-      throw new Error("这是界面样例。加载 Chrome 扩展后即可归档真实标签。");
+      throw new Error("当前为演示模式：加载扩展后即可一键归档当前窗口。");
     case "bookmarks":
-      throw new Error("界面样例不访问你的书签，请在 Chrome 扩展中打开。");
+      throw new Error("演示模式不会访问真实书签，请在扩展中打开。");
+    case "clear-error":
+      delete s.lastError;
+      break;
   }
   localStorage.setItem("bettertab-demo", JSON.stringify(s));
 }
+
 export const isExtension =
   typeof chrome !== "undefined" && !!chrome.runtime?.id;
+
 export async function request<T = any>(message: any): Promise<T> {
   if (!isExtension) {
     if (location.protocol === "chrome-extension:")
@@ -197,7 +334,9 @@ export async function request<T = any>(message: any): Promise<T> {
     return demoRequest(message);
   }
   if (
-    (message.type === "archive" || message.type === "restore") &&
+    (message.type === "archive" ||
+      message.type === "restore" ||
+      message.type === "return-tab") &&
     message.windowId === undefined
   ) {
     message = { ...message, windowId: (await chrome.windows.getCurrent()).id };

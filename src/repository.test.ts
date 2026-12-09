@@ -227,3 +227,82 @@ describe("portable import and export", () => {
     );
   });
 });
+
+describe("performance, metadata pruning, and cross-browser guards", () => {
+  it("prunes moved and trashed URL metadata instead of copying stale keys", async () => {
+    const { repo } = fixture();
+    const idA = await repo.create(
+      "Group A",
+      [
+        { title: "A", url: "https://a.test/" },
+        { title: "B", url: "https://b.test/" },
+      ],
+      {
+        items: {
+          "https://a.test/": { starred: true },
+          "https://b.test/": { task: "todo" },
+        },
+      },
+    );
+    const idB = await repo.create("Group B", []);
+    const gA = await repo.group(idA);
+    await repo.move(idA, idB, [gA.items[0].id]);
+
+    expect((await repo.group(idA)).meta.items).toEqual({
+      "https://b.test/": { task: "todo" },
+    });
+    expect((await repo.group(idB)).meta.items).toEqual({
+      "https://a.test/": { starred: true },
+    });
+
+    const gA2 = await repo.group(idA);
+    await repo.trash(idA, [gA2.items[0].id]);
+    expect((await repo.group(idA)).meta.items).toEqual({});
+    const trashed = (await repo.snapshot()).groups.find((g) => g.meta.trashed)!;
+    expect(trashed.meta.items).toEqual({
+      "https://b.test/": { task: "todo" },
+    });
+  });
+
+  it("avoids full-tree snapshot scans per item during restore and prunes removed metadata", async () => {
+    const { repo, api } = fixture();
+    const id = await repo.create(
+      "Batch",
+      [
+        { title: "A", url: "https://a.test/" },
+        { title: "B", url: "https://b.test/" },
+        { title: "C", url: "https://c.test/" },
+      ],
+      {
+        items: {
+          "https://a.test/": { starred: true },
+          "https://b.test/": { task: "todo" },
+        },
+      },
+    );
+    api.bookmarks.getSubTree.mockClear();
+    await repo.restore(id);
+    // Only the single initial repo.group(id) snapshot walks getSubTree; removal uses direct getChildren.
+    expect(api.bookmarks.getSubTree).toHaveBeenCalledTimes(1);
+    const after = await repo.group(id);
+    expect(after.items).toHaveLength(0);
+    expect(after.meta.items).toEqual({});
+  });
+
+  it("restores and archives safely when browser lacks tabGroups API", async () => {
+    const { repo, api, tabs } = fixture();
+    (tabs[0] as any).groupId = 3;
+    api.tabGroups = undefined;
+    api.tabs.group = undefined;
+
+    await expect(repo.archive("window")).resolves.toEqual({ saved: 2, closed: 2 });
+    const id = await repo.create("WithNative", [
+      {
+        title: "A",
+        url: "https://a.test/",
+        native: { key: "k1", title: "Work", color: "blue" },
+      },
+    ]);
+    await expect(repo.restore(id, undefined, false, 1, true)).resolves.toBe(1);
+  });
+});

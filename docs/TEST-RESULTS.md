@@ -35,3 +35,10 @@
 - `npm ci` 与 `npm test` 通过，44 项测试全部成功；`npm audit --omit=dev` 报告 0 个生产依赖漏洞。
 - `npm run package:github` 通过，Chromium 与 Firefox manifest 均为 0.3.1；两个附件均确认是真正的 ZIP、可完整解压，且 `SHA256SUMS.txt` 校验通过。
 - `web-ext lint --source-dir dist-firefox`：0 错误、2 条既有 React DOM `innerHTML` 打包警告。
+
+## 2026-12-09 v0.4.0 终端 TUI 重构与后端优化
+
+- 发布内容：重构为 Vim-native 现代终端 TUI（6 套配色、Statusline + Cmdline + Wildmenu 补全、`INSERT` 原地改名、2D 多栏 `h/j/k/l` 导航、`:w/:q/:back` 切回上一个焦点标签页、拆开「打开保留」与「打开并移除」），并优化恢复扫描、元信息裁剪、Omnibox 缓存与 Firefox `tabGroups` 兼容守卫。
+- `npm run check` 与 `npm test` 通过，52 项测试全部成功（书签适配层 25 项、后台与消息边界 25 项、Vim 指令解析与补全 2 项）。
+- `npm run package:github` 通过，Chromium 与 Firefox manifest 均为 0.4.0；ZIP 解压目录核验与 `SHA256SUMS.txt` 校验通过。
+- Firefox 附件仍为未签名测试包，只能通过 `about:debugging` 临时加载；Chrome/Edge 附件需解压后在开发者模式加载。真实浏览器实机与跨设备同步仍需按 `TESTING.md` 验收。

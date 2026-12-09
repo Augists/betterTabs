@@ -5,11 +5,81 @@ import { runChromeDiagnostics } from "./diagnostics";
 export function registerBackground(chrome: typeof globalThis.chrome) {
   const repo = new Repository(chrome);
   let queue: Promise<unknown> = Promise.resolve();
+  let omniboxCache: { snapshot: Awaited<ReturnType<Repository["snapshot"]>>; at: number } | null = null;
+  function invalidateOmniboxCache() {
+    omniboxCache = null;
+  }
   function enqueue<T>(fn: () => Promise<T>): Promise<T> {
-    const next = queue.then(fn);
+    const next = queue.then(async () => {
+      try {
+        return await fn();
+      } finally {
+        invalidateOmniboxCache();
+      }
+    });
     queue = next.catch(() => {});
     return next;
   }
+  const libraryUrl = () => chrome.runtime.getURL("index.html");
+  const isLibraryTab = (tab?: chrome.tabs.Tab) =>
+    !!tab?.url?.startsWith(libraryUrl());
+
+  async function rememberNonLibraryTab(tab?: chrome.tabs.Tab) {
+    if (tab?.id === undefined || isLibraryTab(tab)) return;
+    await chrome.storage.local.set({
+      lastActiveTab: { tabId: tab.id, windowId: tab.windowId },
+    });
+  }
+
+  async function returnToPreviousTab(preferredWindowId?: number) {
+    const stored = (await chrome.storage.local.get("lastActiveTab"))
+      .lastActiveTab as { tabId?: number; windowId?: number } | undefined;
+
+    if (typeof stored?.tabId === "number") {
+      try {
+        const tab = await chrome.tabs.get(stored.tabId);
+        if (tab?.id !== undefined && !isLibraryTab(tab)) {
+          await chrome.tabs.update(tab.id, { active: true });
+          if (tab.windowId !== undefined) {
+            await chrome.windows.update(tab.windowId, { focused: true });
+          }
+          return { switched: true, tabId: tab.id };
+        }
+      } catch {
+        /* Previously focused tab was closed; fall through to recency fallback. */
+      }
+    }
+
+    const candidates = (
+      await chrome.tabs.query(
+        preferredWindowId === undefined ? {} : { windowId: preferredWindowId },
+      )
+    )
+      .filter((t) => t.id !== undefined && !isLibraryTab(t))
+      .sort(
+        (a, b) =>
+          (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0) ||
+          Number(!!b.active) - Number(!!a.active) ||
+          (b.index ?? 0) - (a.index ?? 0),
+      );
+
+    let fallback = candidates[0];
+    if (!fallback && preferredWindowId !== undefined) {
+      fallback = (await chrome.tabs.query({}))
+        .filter((t) => t.id !== undefined && !isLibraryTab(t))
+        .sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0))[0];
+    }
+
+    if (fallback?.id !== undefined) {
+      await chrome.tabs.update(fallback.id, { active: true });
+      if (fallback.windowId !== undefined) {
+        await chrome.windows.update(fallback.windowId, { focused: true });
+      }
+      return { switched: true, tabId: fallback.id };
+    }
+    return { switched: false };
+  }
+
   async function report(error: unknown) {
     await chrome.storage.local.set({ lastError: String(error) });
     await chrome.action.setBadgeText({ text: "!" });
@@ -37,7 +107,10 @@ export function registerBackground(chrome: typeof globalThis.chrome) {
           m.ids,
           m.newWindow,
           sender?.tab?.windowId ?? m.windowId,
+          m.keep,
         );
+      case "return-tab":
+        return returnToPreviousTab(sender?.tab?.windowId ?? m.windowId);
       case "patch":
         return repo.patch(m.id, m.patch, m.title);
       case "create":
@@ -67,6 +140,8 @@ export function registerBackground(chrome: typeof globalThis.chrome) {
           },
         });
       }
+      case "rename-item":
+        return repo.renameItem(m.id, m.itemId, m.title);
       case "import":
         return repo.importText(m.text);
       case "import-backup":
@@ -90,8 +165,14 @@ export function registerBackground(chrome: typeof globalThis.chrome) {
         });
         return;
       }
-      case "library":
+      case "library": {
+        const [active] = await chrome.tabs.query({
+          active: true,
+          lastFocusedWindow: true,
+        });
+        await rememberNonLibraryTab(active);
         return repo.openLibrary();
+      }
       case "bookmarks": {
         const root = await repo.ensureRoot();
         if (chrome.runtime.getURL("").startsWith("moz-extension:"))
@@ -147,6 +228,12 @@ export function registerBackground(chrome: typeof globalThis.chrome) {
       });
     }).catch(report);
   });
+  chrome.tabs.onActivated?.addListener(({ tabId }) => {
+    void chrome.tabs
+      .get(tabId)
+      .then((tab) => rememberNonLibraryTab(tab))
+      .catch(() => {});
+  });
   chrome.action.onClicked.addListener((tab) => {
     void enqueue(() => repo.archive("window", tab.windowId, tab.id)).catch(
       report,
@@ -174,8 +261,15 @@ export function registerBackground(chrome: typeof globalThis.chrome) {
         /[<>&]/g,
         (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c]!,
       );
-    void repo
-      .snapshot()
+    const loadSnapshot = async () => {
+      if (omniboxCache && Date.now() - omniboxCache.at < 1500) {
+        return omniboxCache.snapshot;
+      }
+      const snapshot = await repo.snapshot();
+      omniboxCache = { snapshot, at: Date.now() };
+      return snapshot;
+    };
+    void loadSnapshot()
       .then((s) =>
         suggest(
           s.groups

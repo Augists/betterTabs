@@ -7,6 +7,7 @@ export type Message =
       type:
         "snapshot" | "library" | "bookmarks" | "clear-error" | "diagnostics";
     }
+  | { type: "return-tab"; windowId?: number }
   | { type: "archive"; scope: Scope; windowId?: number; currentId?: number }
   | {
       type: "restore";
@@ -14,6 +15,7 @@ export type Message =
       ids?: string[];
       newWindow?: boolean;
       windowId?: number;
+      keep?: boolean;
     }
   | { type: "patch"; id: string; patch: Partial<Meta>; title?: string }
   | { type: "create"; title?: string }
@@ -37,6 +39,7 @@ export type Message =
         task?: "todo" | "done" | null;
       };
     }
+  | { type: "rename-item"; id: string; itemId: string; title: string }
   | { type: "import" | "import-backup"; text: string }
   | { type: "purge"; id: string }
   | { type: "settings"; settings: Partial<Settings> };
@@ -75,12 +78,16 @@ export function validateMessage(value: unknown): Message {
         optional(m.windowId, integer) &&
         optional(m.currentId, integer);
       break;
+    case "return-tab":
+      valid = optional(m.windowId, integer);
+      break;
     case "restore":
       valid =
         string(m.id) &&
         optional(m.ids, ids) &&
         optional(m.newWindow, (v) => typeof v === "boolean") &&
-        optional(m.windowId, integer);
+        optional(m.windowId, integer) &&
+        optional(m.keep, (v) => typeof v === "boolean");
       break;
     case "trash":
       valid = string(m.id) && optional(m.ids, ids);
@@ -128,6 +135,14 @@ export function validateMessage(value: unknown): Message {
             ? v === null || v === "todo" || v === "done"
             : ["starred", "quick"].includes(k) && typeof v === "boolean",
         );
+      break;
+    case "rename-item":
+      valid =
+        string(m.id) &&
+        string(m.itemId) &&
+        typeof m.title === "string" &&
+        m.title.trim().length > 0 &&
+        m.title.length <= 500;
       break;
     case "settings":
       valid =

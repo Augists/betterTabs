@@ -1,4 +1,4 @@
-param([string]$Version = '0.3.1')
+param([string]$Version = '0.4.0')
 
 Add-Type -AssemblyName System.IO.Compression
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path

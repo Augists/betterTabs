@@ -66,6 +66,53 @@ describe('extension messaging boundary', () => {
     const {api,repo}=fixture();const worker=registerBackground(api);const id=await repo.create('G',[]);
     await expect(worker.dispatch({type:'purge',id})).rejects.toThrow();await repo.trash(id);await worker.dispatch({type:'purge',id});await expect(repo.group(id)).rejects.toThrow();
   });
+  it('renames an individual bookmark item unless the group is locked', async () => {
+    const { api, repo } = fixture();
+    const worker = registerBackground(api);
+    const id = await repo.create('G', [{ title: 'Old Title', url: 'https://a.test/' }]);
+    const itemId = (await repo.group(id)).items[0].id;
+    await worker.dispatch({ type: 'rename-item', id, itemId, title: '  New Title  ' });
+    expect((await repo.group(id)).items[0].title).toBe('New Title');
+    await repo.patch(id, { locked: true });
+    await expect(worker.dispatch({ type: 'rename-item', id, itemId, title: 'Blocked' })).rejects.toThrow('解锁');
+    expect(() => validateMessage({ type: 'rename-item', id, itemId, title: '   ' })).toThrow();
+  });
+  it('supports explicit keep/pop override on restore while respecting locked groups', async () => {
+    const { api, repo, storage } = fixture();
+    storage.settings = { keepRestored: false };
+    const worker = registerBackground(api);
+    const id = await repo.create('G', [{ title: 'A', url: 'https://a.test/' }]);
+    await worker.dispatch({ type: 'restore', id, keep: true });
+    expect((await repo.group(id)).items).toHaveLength(1);
+    await repo.patch(id, { locked: true });
+    await worker.dispatch({ type: 'restore', id, keep: false });
+    expect((await repo.group(id)).items).toHaveLength(1);
+    await repo.patch(id, { locked: false });
+    await worker.dispatch({ type: 'restore', id, keep: false });
+    expect((await repo.group(id)).items).toHaveLength(0);
+  });
+  it('tracks the previous non-library tab and returns focus on return-tab', async () => {
+    const { api, tabs } = fixture();
+    tabs.push({
+      id: 99,
+      windowId: 1,
+      index: 2,
+      title: '栖签',
+      url: 'chrome-extension://test/index.html',
+      active: false,
+      highlighted: false,
+      groupId: -1,
+    });
+    const worker = registerBackground(api);
+    api.tabs.onActivated.emit({ tabId: 11, windowId: 1 });
+    await new Promise((r) => setTimeout(r, 0));
+    api.tabs.onActivated.emit({ tabId: 99, windowId: 1 });
+    await new Promise((r) => setTimeout(r, 0));
+    const res = await worker.dispatch({ type: 'return-tab', windowId: 1 });
+    expect(res).toEqual({ switched: true, tabId: 11 });
+    expect(api.tabs.update).toHaveBeenCalledWith(11, { active: true });
+    expect(api.windows.update).toHaveBeenCalledWith(1, { focused: true });
+  });
 });
 describe('bookmarks portability and ordering',()=>{
   it('finds renamed roots using the portable marker',async()=>{

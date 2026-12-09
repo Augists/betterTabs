@@ -151,6 +151,7 @@ export function fixture(
       remove: vi.fn(async () => {}),
       update: vi.fn(async () => {}),
       group: vi.fn(async () => 1),
+      onActivated: event(),
     },
     tabGroups: {
       get: vi.fn(async () => ({ title: "Research", color: "blue" })),
