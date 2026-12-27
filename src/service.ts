@@ -31,6 +31,19 @@ export function registerBackground(chrome: typeof globalThis.chrome) {
     });
   }
 
+  async function openLibraryAndRemember(query = "", preferredTab?: chrome.tabs.Tab) {
+    if (preferredTab) {
+      await rememberNonLibraryTab(preferredTab);
+    } else {
+      const [active] = await chrome.tabs.query({
+        active: true,
+        lastFocusedWindow: true,
+      });
+      await rememberNonLibraryTab(active);
+    }
+    return repo.openLibrary(query);
+  }
+
   async function returnToPreviousTab(preferredWindowId?: number) {
     const stored = (await chrome.storage.local.get("lastActiveTab"))
       .lastActiveTab as { tabId?: number; windowId?: number } | undefined;
@@ -120,26 +133,27 @@ export function registerBackground(chrome: typeof globalThis.chrome) {
       case "move":
         return repo.move(m.from, m.to, m.ids, m.index, m.before);
       case "reorder": {
-        const a = await repo.group(m.id),
-          b = await repo.group(m.before);
-        if (a.meta.locked || b.meta.locked) throw new Error("请先解锁。");
+        const a = await repo.group(m.id);
+        if (a.meta.locked) throw new Error("请先解锁。");
+        if (m.toTop) {
+          const node = (await chrome.bookmarks.get(a.id))[0];
+          return chrome.bookmarks.move(a.id, {
+            parentId: node.parentId,
+            index: 0,
+          });
+        }
+        const b = await repo.group(m.before!);
+        if (b.meta.locked) throw new Error("请先解锁。");
         const node = (await chrome.bookmarks.get(b.id))[0];
         return chrome.bookmarks.move(a.id, {
           parentId: node.parentId,
           index: node.index,
         });
       }
-      case "item": {
-        const g = await repo.group(m.id);
-        if (!g.items.some((t) => t.url === m.url))
-          throw new Error("条目不存在。");
-        return repo.patch(g.id, {
-          items: {
-            ...g.meta.items,
-            [m.url]: { ...g.meta.items?.[m.url], ...m.patch },
-          },
-        });
-      }
+      case "item":
+        return repo.patchItems(m.id, [m.url], m.patch, true);
+      case "items-patch":
+        return repo.patchItems(m.id, m.urls, m.patch, false);
       case "rename-item":
         return repo.renameItem(m.id, m.itemId, m.title);
       case "import":
@@ -165,14 +179,8 @@ export function registerBackground(chrome: typeof globalThis.chrome) {
         });
         return;
       }
-      case "library": {
-        const [active] = await chrome.tabs.query({
-          active: true,
-          lastFocusedWindow: true,
-        });
-        await rememberNonLibraryTab(active);
-        return repo.openLibrary();
-      }
+      case "library":
+        return openLibraryAndRemember();
       case "bookmarks": {
         const root = await repo.ensureRoot();
         if (chrome.runtime.getURL("").startsWith("moz-extension:"))
@@ -242,18 +250,20 @@ export function registerBackground(chrome: typeof globalThis.chrome) {
   chrome.contextMenus.onClicked.addListener((info, tab) => {
     void enqueue<unknown>(() =>
       info.menuItemId === "library"
-        ? repo.openLibrary()
+        ? openLibraryAndRemember("", tab)
         : repo.archive(String(info.menuItemId), tab?.windowId, tab?.id),
     ).catch(report);
   });
   chrome.commands.onCommand.addListener((command) => {
     if (command !== "open-library" && command !== "archive-window") return;
     void enqueue<unknown>(() =>
-      command === "open-library" ? repo.openLibrary() : repo.archive("window"),
+      command === "open-library"
+        ? openLibraryAndRemember()
+        : repo.archive("window"),
     ).catch(report);
   });
   chrome.omnibox.onInputEntered.addListener((text) => {
-    void repo.openLibrary(text).catch(report);
+    void openLibraryAndRemember(text).catch(report);
   });
   chrome.omnibox.onInputChanged.addListener((text, suggest) => {
     const escaped = (s: string) =>

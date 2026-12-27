@@ -218,21 +218,38 @@ export async function demoRequest(m: any): Promise<any> {
       if (g) {
         if (
           g.meta.locked &&
-          (m.title || Object.keys(m.patch).some((k) => k !== "locked"))
+          (m.title !== undefined ||
+            Object.keys(m.patch).some((k) => k !== "locked"))
         )
           throw new Error("请先解锁此分组。");
         g.meta = { ...g.meta, ...m.patch };
-        if (m.title) g.title = m.title;
+        if (m.title !== undefined) g.title = m.title.trim() || "未命名标签组";
       }
       break;
     case "item":
-      if (g && !g.meta.locked) {
+      if (g) {
+        if (g.meta.locked) throw new Error("请先解锁此组。");
         g.meta.items = {
           ...g.meta.items,
           [m.url]: { ...g.meta.items?.[m.url], ...m.patch },
         };
         g.items = g.items.map((t) =>
           t.url === m.url ? { ...t, ...m.patch } : t,
+        );
+      }
+      break;
+    case "items-patch":
+      if (g) {
+        if (g.meta.locked) throw new Error("请先解锁此组。");
+        const urlSet = new Set<string>(m.urls);
+        g.meta.items = { ...g.meta.items };
+        for (const url of urlSet) {
+          if (g.items.some((t) => t.url === url)) {
+            g.meta.items[url] = { ...g.meta.items[url], ...m.patch };
+          }
+        }
+        g.items = g.items.map((t) =>
+          urlSet.has(t.url) ? { ...t, ...m.patch } : t,
         );
       }
       break;
@@ -266,16 +283,48 @@ export async function demoRequest(m: any): Promise<any> {
       const from = s.groups.find((g) => g.id === m.from),
         to = s.groups.find((g) => g.id === m.to);
       if (from && to) {
-        if (from.meta.locked || to.meta.locked) throw new Error("请先解锁。");
+        if (from.meta.locked || to.meta.locked || to.meta.trashed)
+          throw new Error("锁定组或回收站不接受移动。");
+        if (m.before && m.ids.includes(m.before)) break;
         const items = from.items.filter((t) => m.ids.includes(t.id));
+        if (from !== to) {
+          to.meta.items = { ...to.meta.items };
+          for (const t of items) {
+            if (from.meta.items?.[t.url]) {
+              to.meta.items[t.url] = from.meta.items[t.url];
+            }
+          }
+        }
         from.items = from.items.filter((t) => !m.ids.includes(t.id));
-        to.items.splice(m.index ?? to.items.length, 0, ...items);
+        let insertAt = to.items.length;
+        if (m.before) {
+          const anchorIdx = to.items.findIndex((t) => t.id === m.before);
+          if (anchorIdx >= 0) insertAt = anchorIdx;
+        } else if (m.index !== undefined) {
+          insertAt = Math.min(m.index, to.items.length);
+        }
+        to.items.splice(insertAt, 0, ...items);
+        if (from !== to && from.meta.items) {
+          const remainingUrls = new Set(from.items.map((t) => t.url));
+          const nextFromMeta: Record<string, Partial<Item>> = {};
+          for (const [url, metaVal] of Object.entries(from.meta.items)) {
+            if (remainingUrls.has(url)) nextFromMeta[url] = metaVal;
+          }
+          from.meta.items = nextFromMeta;
+        }
       }
       break;
     }
     case "reorder": {
       const a = s.groups.find((x) => x.id === m.id);
       if (a) {
+        if (a.meta.locked) throw new Error("请先解锁。");
+        if (m.toTop) {
+          s.groups = [a, ...s.groups.filter((x) => x !== a)];
+          break;
+        }
+        const b = s.groups.find((x) => x.id === m.before);
+        if (b?.meta.locked) throw new Error("请先解锁。");
         s.groups = s.groups.filter((x) => x !== a);
         const idx = s.groups.findIndex((x) => x.id === m.before);
         s.groups.splice(idx < 0 ? 0 : idx, 0, a);
@@ -329,7 +378,10 @@ export const isExtension =
 
 export async function request<T = any>(message: any): Promise<T> {
   if (!isExtension) {
-    if (location.protocol === "chrome-extension:")
+    if (
+      location.protocol === "chrome-extension:" ||
+      location.protocol === "moz-extension:"
+    )
       throw new Error("扩展连接已失效，请刷新管理页。");
     return demoRequest(message);
   }

@@ -83,10 +83,10 @@ export const VIM_COMMANDS: CommandSpec[] = [
   {
     name: "view",
     aliases: ["v"],
-    usage: ":view <all|starred|tasks|trash>",
+    usage: ":view <all|starred|quick|tasks|trash>",
     desc: "切换主视图",
     category: "视图与分栏",
-    argCandidates: ["all", "starred", "tasks", "trash"],
+    argCandidates: ["all", "starred", "quick", "tasks", "trash"],
   },
   {
     name: "cd",
@@ -130,6 +130,14 @@ export const VIM_COMMANDS: CommandSpec[] = [
     name: "star",
     usage: ":star [off]",
     desc: "批量为已选标签添加或取消星标",
+    category: "批量操作",
+    argCandidates: ["off"],
+  },
+  {
+    name: "quick",
+    aliases: ["pin"],
+    usage: ":quick [off]",
+    desc: "批量将已选标签加入或移出快捷列表",
     category: "批量操作",
     argCandidates: ["off"],
   },

@@ -282,11 +282,92 @@ describe("performance, metadata pruning, and cross-browser guards", () => {
     );
     api.bookmarks.getSubTree.mockClear();
     await repo.restore(id);
-    // Only the single initial repo.group(id) snapshot walks getSubTree; removal uses direct getChildren.
-    expect(api.bookmarks.getSubTree).toHaveBeenCalledTimes(1);
+    // Neither repo.group(id) nor post-restore removal walks getSubTree.
+    expect(api.bookmarks.getSubTree).toHaveBeenCalledTimes(0);
     const after = await repo.group(id);
     expect(after.items).toHaveLength(0);
     expect(after.meta.items).toEqual({});
+  });
+
+  it("reads a nested folder group directly with full logical path without getSubTree", async () => {
+    const { repo, api } = fixture();
+    const root = await repo.ensureRoot();
+    const parent = await api.bookmarks.create({
+      parentId: root.id,
+      title: "Work",
+    });
+    const child = await api.bookmarks.create({
+      parentId: parent.id,
+      title: "Specs",
+    });
+    await api.bookmarks.create({
+      parentId: child.id,
+      title: "RFC",
+      url: "https://rfc.test/",
+    });
+    api.bookmarks.getSubTree.mockClear();
+    const g = await repo.group(child.id);
+    expect(api.bookmarks.getSubTree).not.toHaveBeenCalled();
+    expect(g.rootId).toBe(root.id);
+    expect(g.meta.folder).toBe("Work");
+    expect(g.items[0].url).toBe("https://rfc.test/");
+    await expect(repo.group(root.id)).rejects.toThrow("已被移动或删除");
+  });
+
+  it("normalizes tab URLs for dedupe and post-archive verification", async () => {
+    const { repo, api, tabs } = fixture();
+    tabs[0].url = "https://A.TEST";
+    tabs[1].url = "https://b.test";
+    await repo.create("Existing", [{ title: "A", url: "https://a.test/" }]);
+    const result = await repo.archive("window");
+    expect(result).toEqual({ saved: 1, closed: 1 });
+    expect(api.tabs.remove).toHaveBeenCalledWith(11);
+    expect(api.tabs.remove).not.toHaveBeenCalledWith(10);
+  });
+
+  it("degrades gracefully when tabGroups.get throws mid-archive", async () => {
+    const { repo, api, tabs } = fixture();
+    (tabs[0] as any).groupId = 99;
+    api.tabGroups.get.mockRejectedValueOnce(new Error("Group vanished"));
+    const result = await repo.archive("window");
+    expect(result).toEqual({ saved: 2, closed: 2 });
+    const snap = await repo.snapshot();
+    expect(snap.groups[0].items[0].native).toBeUndefined();
+  });
+
+  it("skips unnecessary metadata writes during same-group reorder", async () => {
+    const { repo, api } = fixture();
+    const id = await repo.create("Order", [
+      { title: "A", url: "https://a.test/" },
+      { title: "B", url: "https://b.test/" },
+    ]);
+    const g = await repo.group(id);
+    api.bookmarks.update.mockClear();
+    await repo.move(id, id, [g.items[0].id], undefined, g.items[1].id);
+    expect(api.bookmarks.update).not.toHaveBeenCalled();
+  });
+
+  it("batches multiple item metadata updates in a single metadata write", async () => {
+    const { repo, api } = fixture();
+    const id = await repo.create("BatchMeta", [
+      { title: "A", url: "https://a.test/" },
+      { title: "B", url: "https://b.test/" },
+      { title: "C", url: "https://c.test/" },
+    ]);
+    api.bookmarks.update.mockClear();
+    api.bookmarks.getSubTree.mockClear();
+    await repo.patchItems(
+      id,
+      ["https://a.test/", "https://c.test/"],
+      { starred: true, quick: true },
+    );
+    expect(api.bookmarks.getSubTree).not.toHaveBeenCalled();
+    expect(api.bookmarks.update).toHaveBeenCalledTimes(1);
+    const after = await repo.group(id);
+    expect(after.items[0].starred).toBe(true);
+    expect(after.items[0].quick).toBe(true);
+    expect(after.items[1].starred).toBeUndefined();
+    expect(after.items[2].starred).toBe(true);
   });
 
   it("restores and archives safely when browser lacks tabGroups API", async () => {

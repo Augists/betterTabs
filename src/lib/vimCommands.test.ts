@@ -56,5 +56,18 @@ describe("vimCommands", () => {
     ]);
     expect(moveMatches).toHaveLength(1);
     expect(moveMatches[0].insert).toBe("move 京都秋季行程备忘");
+
+    const viewMatches = getCommandCompletions("view q");
+    expect(viewMatches).toHaveLength(1);
+    expect(viewMatches[0].insert).toBe("view quick");
+
+    expect(parseVimCommand(":quick off")).toEqual({
+      raw: ":quick off",
+      rangeAll: false,
+      bang: false,
+      cmd: "quick",
+      args: ["off"],
+      argText: "off",
+    });
   });
 });

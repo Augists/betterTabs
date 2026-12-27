@@ -15,7 +15,7 @@ export const browserName = isFirefox
     ? "Edge"
     : "Chrome";
 
-export const APP_VERSION = "0.4.0";
+export const APP_VERSION = "0.4.1";
 
 export function getHost(url: string): string {
   try {
@@ -25,19 +25,16 @@ export function getHost(url: string): string {
   }
 }
 
-export function getDomainHue(url: string): number {
-  const host = getHost(url);
-  let hash = 0;
-  for (let i = 0; i < host.length; i++) {
-    hash = (hash * 31 + host.charCodeAt(i)) >>> 0;
-  }
-  return hash % 360;
-}
-
-export function getDomainInitial(url: string): string {
-  const host = getHost(url);
-  const ch = host.replace(/^[^a-zA-Z0-9\u4e00-\u9fa5]+/, "").slice(0, 1);
-  return (ch || "•").toUpperCase();
+export function isImeComposing(
+  e: {
+    keyCode?: number;
+    isComposing?: boolean;
+    nativeEvent?: { isComposing?: boolean };
+  },
+): boolean {
+  return Boolean(
+    e.isComposing || e.nativeEvent?.isComposing || e.keyCode === 229,
+  );
 }
 
 export function formatGroupTime(ts: number): string {

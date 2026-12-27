@@ -115,6 +115,37 @@ export class Repository {
       normalizeSettings((await this.api.storage.local.get("settings")).settings)
     );
   }
+  private buildGroup(
+    node: chrome.bookmarks.BookmarkTreeNode,
+    children: chrome.bookmarks.BookmarkTreeNode[],
+    rootId: string,
+    path: string,
+  ): Group | undefined {
+    const links = children.filter(
+      (n) => n.url && !n.url.startsWith(META_URL) && n.url !== this.markerUrl,
+    );
+    const metaNode = children.find((n) => n.url?.startsWith(META_URL));
+    if (!(links.length || metaNode || !children.length)) return undefined;
+    const meta = readMeta(metaNode?.url) ?? {
+      version: 1 as const,
+      uuid: `legacy-${node.id}`,
+      created: node.dateAdded ?? Date.now(),
+      // Corrupted metadata may contain a lock. Preserve links, fail closed on deletion.
+      locked: !!metaNode,
+    };
+    return {
+      id: node.id,
+      rootId,
+      title: node.title,
+      meta: { ...meta, folder: meta.folder || path },
+      items: links.map((n) => ({
+        ...meta.items?.[n.url!],
+        id: n.id,
+        title: n.title,
+        url: n.url!,
+      })),
+    };
+  }
   async snapshot(): Promise<Snapshot> {
     const roots = await this.roots();
     const groups: Group[] = [];
@@ -124,33 +155,9 @@ export class Repository {
       path = "",
     ) => {
       const children = node.children ?? [];
-      const links = children.filter(
-        (n) => n.url && !n.url.startsWith(META_URL) && n.url !== this.markerUrl,
-      );
-      const metaNode = children.find((n) => n.url?.startsWith(META_URL));
-      if (
-        node.id !== rootId &&
-        (links.length || metaNode || !children.length)
-      ) {
-        const meta = readMeta(metaNode?.url) ?? {
-          version: 1 as const,
-          uuid: `legacy-${node.id}`,
-          created: node.dateAdded ?? Date.now(),
-          // Corrupted metadata may contain a lock. Preserve links, fail closed on deletion.
-          locked: !!metaNode,
-        };
-        groups.push({
-          id: node.id,
-          rootId,
-          title: node.title,
-          meta: { ...meta, folder: meta.folder || path },
-          items: links.map((n) => ({
-            ...meta.items?.[n.url!],
-            id: n.id,
-            title: n.title,
-            url: n.url!,
-          })),
-        });
+      if (node.id !== rootId) {
+        const g = this.buildGroup(node, children, rootId, path);
+        if (g) groups.push(g);
       }
       for (const child of children.filter((n) => !n.url))
         walk(
@@ -161,8 +168,10 @@ export class Repository {
             : [path, node.title].filter(Boolean).join(" / "),
         );
     };
-    for (const root of roots)
-      walk((await this.api.bookmarks.getSubTree(root.id))[0], root.id);
+    const subTrees = await Promise.all(
+      roots.map((root) => this.api.bookmarks.getSubTree(root.id)),
+    );
+    roots.forEach((root, idx) => walk(subTrees[idx][0], root.id));
     return {
       groups,
       roots: roots.map((r) => ({
@@ -175,8 +184,45 @@ export class Repository {
     };
   }
   async group(id: string) {
-    const g = (await this.snapshot()).groups.find((g) => g.id === id);
-    if (!g) throw new Error("这组标签已被移动或删除，请刷新后重试。");
+    const missing = () =>
+      new Error("这组标签已被移动或删除，请刷新后重试。");
+    let node: chrome.bookmarks.BookmarkTreeNode | undefined;
+    try {
+      node = (await this.api.bookmarks.get(id))[0];
+    } catch {
+      throw missing();
+    }
+    if (!node || node.url) throw missing();
+    const roots = await this.roots();
+    const rootIds = new Set(roots.map((r) => r.id));
+    if (rootIds.has(node.id)) throw missing();
+    let parent = node.parentId;
+    let foundRootId: string | undefined;
+    const ancestors: string[] = [];
+    while (parent && parent !== "0") {
+      if (rootIds.has(parent)) {
+        foundRootId = parent;
+        break;
+      }
+      let ancestor: chrome.bookmarks.BookmarkTreeNode | undefined;
+      try {
+        ancestor = (await this.api.bookmarks.get(parent))[0];
+      } catch {
+        break;
+      }
+      if (!ancestor) break;
+      ancestors.unshift(ancestor.title);
+      parent = ancestor.parentId;
+    }
+    if (!foundRootId) throw missing();
+    const children = await this.api.bookmarks.getChildren(node.id);
+    const g = this.buildGroup(
+      node,
+      children,
+      foundRootId,
+      ancestors.join(" / "),
+    );
+    if (!g) throw missing();
     return g;
   }
   async writeMeta(id: string, meta: Meta) {
@@ -226,6 +272,25 @@ export class Repository {
       });
     }
     await this.writeMeta(id, { ...g.meta, ...patch });
+  }
+  async patchItems(
+    id: string,
+    urls: string[],
+    patch: { starred?: boolean; quick?: boolean; task?: "todo" | "done" | null },
+    strict = false,
+  ) {
+    const g = await this.group(id);
+    if (g.meta.locked) throw new Error("请先解锁此组。");
+    const existingUrls = new Set(g.items.map((t) => t.url));
+    const uniqueUrls = [...new Set(urls)];
+    const matched = uniqueUrls.filter((u) => existingUrls.has(u));
+    if (strict ? matched.length !== uniqueUrls.length : matched.length === 0)
+      throw new Error("条目不存在。");
+    const nextItems = { ...g.meta.items };
+    for (const url of matched) {
+      nextItems[url] = { ...nextItems[url], ...patch };
+    }
+    await this.writeMeta(g.id, { ...g.meta, items: nextItems });
   }
   async renameItem(groupId: string, itemId: string, title: string) {
     const g = await this.group(groupId);
@@ -294,10 +359,12 @@ export class Repository {
       index = before.index;
     }
     // Destination metadata is saved before moving URLs, preserving source info if a move fails.
-    const states = { ...to.meta.items };
-    for (const t of items)
-      if (from.meta.items?.[t.url]) states[t.url] = from.meta.items[t.url];
-    await this.writeMeta(to.id, { ...to.meta, items: states });
+    if (fromId !== toId && items.some((t) => from.meta.items?.[t.url])) {
+      const states = { ...to.meta.items };
+      for (const t of items)
+        if (from.meta.items?.[t.url]) states[t.url] = from.meta.items[t.url];
+      await this.writeMeta(to.id, { ...to.meta, items: states });
+    }
     // Chrome interprets same-folder indices before removing the source node.
     // Re-read the anchor for every move instead of caching indices across writes.
     let i = index;
@@ -450,14 +517,20 @@ export class Repository {
             .flatMap((g) => g.items.map((t) => t.url))
         : [],
     );
-    const selected: chrome.tabs.Tab[] = [];
+    const selected: {
+      tab: chrome.tabs.Tab;
+      rawUrl: string;
+      normalizedUrl: string;
+    }[] = [];
     for (const t of tabs.sort(
       (a, b) => a.windowId - b.windowId || a.index - b.index,
     )) {
-      const url = t.pendingUrl || t.url;
-      if (!url || !safeUrl(url) || (!settings.includePinned && t.pinned))
+      const rawUrl = t.pendingUrl || t.url;
+      if (!rawUrl || !safeUrl(rawUrl) || (!settings.includePinned && t.pinned))
         continue;
-      const host = new URL(url).hostname.toLowerCase();
+      const parsed = new URL(rawUrl);
+      const normalizedUrl = parsed.href;
+      const host = parsed.hostname.toLowerCase();
       if (excluded.some((d) => host === d || host.endsWith(`.${d}`))) continue;
       if (
         (scope === "current" && t.id !== active?.id) ||
@@ -467,34 +540,40 @@ export class Repository {
         (scope === "right" && t.index <= (active?.index ?? Infinity))
       )
         continue;
-      if (settings.dedupe && seen.has(url)) continue;
-      seen.add(url);
-      selected.push(t);
+      if (settings.dedupe && seen.has(normalizedUrl)) continue;
+      seen.add(normalizedUrl);
+      selected.push({ tab: t, rawUrl, normalizedUrl });
     }
     if (!selected.length) {
       await this.openLibrary();
       return { saved: 0, closed: 0 };
     }
     const archiveKey = crypto.randomUUID();
-    const groupCache = new Map<number, chrome.tabGroups.TabGroup>();
+    const groupCache = new Map<number, chrome.tabGroups.TabGroup | null>();
     const items: Pick<Item, "title" | "url" | "native">[] = [];
-    for (const t of selected) {
+    for (const { tab: t, normalizedUrl } of selected) {
       let native: Item["native"];
       if (t.groupId !== undefined && t.groupId >= 0 && this.api.tabGroups?.get) {
         let g = groupCache.get(t.groupId);
-        if (!g) {
-          g = await this.api.tabGroups.get(t.groupId);
+        if (g === undefined) {
+          try {
+            g = await this.api.tabGroups.get(t.groupId);
+          } catch {
+            g = null;
+          }
           groupCache.set(t.groupId, g);
         }
-        native = {
-          key: `${archiveKey}-${t.windowId}-${t.groupId}`,
-          title: g.title || "",
-          color: g.color,
-        };
+        if (g) {
+          native = {
+            key: `${archiveKey}-${t.windowId}-${t.groupId}`,
+            title: g.title || "",
+            color: g.color,
+          };
+        }
       }
       items.push({
-        title: t.title || t.url || "",
-        url: (t.pendingUrl || t.url)!,
+        title: t.title || normalizedUrl,
+        url: normalizedUrl,
         native,
       });
     }
@@ -511,17 +590,21 @@ export class Repository {
     if (
       saved.items.length !== selected.length ||
       selected.some(
-        (t) => !saved.items.some((b) => b.url === (t.pendingUrl || t.url)),
+        (entry) => !saved.items.some((b) => b.url === entry.normalizedUrl),
       )
     )
       throw new Error("书签校验失败，源标签未关闭。");
     // Open the library before closing the last remaining source tab/window.
     await this.openLibrary();
     let closed = 0;
-    for (const t of selected) {
+    for (const { tab: t, rawUrl, normalizedUrl } of selected) {
       try {
         const now = await this.api.tabs.get(t.id!);
-        if ((now.pendingUrl || now.url) === (t.pendingUrl || t.url)) {
+        const nowUrl = now.pendingUrl || now.url;
+        const unchanged =
+          nowUrl === rawUrl ||
+          (!!nowUrl && safeUrl(nowUrl) && new URL(nowUrl).href === normalizedUrl);
+        if (unchanged) {
           await this.api.tabs.remove(t.id!);
           closed++;
         }

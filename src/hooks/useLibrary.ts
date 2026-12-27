@@ -48,7 +48,9 @@ export function useLibrary() {
   });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [view, setView] = useState("all");
+  const [view, setView] = useState(() =>
+    new URLSearchParams(location.search).has("popup") ? "quick" : "all",
+  );
   const [query, setQuery] = useState(
     () => new URLSearchParams(location.search).get("q") || "",
   );
@@ -68,6 +70,7 @@ export function useLibrary() {
   const [draggingId, setDraggingId] = useState<string | null>(null);
 
   const running = useRef(false);
+  const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const dragRef = useRef<DragPayload | null>(null);
 
@@ -77,6 +80,10 @@ export function useLibrary() {
   );
 
   const reload = useCallback(async () => {
+    if (reloadTimerRef.current) {
+      clearTimeout(reloadTimerRef.current);
+      reloadTimerRef.current = null;
+    }
     try {
       setData(await request<Snapshot>({ type: "snapshot" }));
     } catch (e) {
@@ -101,10 +108,21 @@ export function useLibrary() {
 
   useEffect(() => {
     if (!isExtension) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const update = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => void reload(), 180);
+    const scheduleReload = () => {
+      if (running.current) return;
+      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
+      reloadTimerRef.current = setTimeout(() => {
+        reloadTimerRef.current = null;
+        void reload();
+      }, 180);
+    };
+    const onStorageChanged = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string,
+    ) => {
+      if (areaName !== "local") return;
+      if (!("settings" in changes) && !("lastError" in changes)) return;
+      scheduleReload();
     };
     const events = [
       chrome.bookmarks.onCreated,
@@ -112,12 +130,15 @@ export function useLibrary() {
       chrome.bookmarks.onRemoved,
       chrome.bookmarks.onMoved,
     ];
-    events.forEach((e) => e.addListener(update));
-    chrome.storage.onChanged.addListener(update);
+    events.forEach((e) => e.addListener(scheduleReload));
+    chrome.storage.onChanged.addListener(onStorageChanged);
     return () => {
-      clearTimeout(timer);
-      events.forEach((e) => e.removeListener(update));
-      chrome.storage.onChanged.removeListener(update);
+      if (reloadTimerRef.current) {
+        clearTimeout(reloadTimerRef.current);
+        reloadTimerRef.current = null;
+      }
+      events.forEach((e) => e.removeListener(scheduleReload));
+      chrome.storage.onChanged.removeListener(onStorageChanged);
     };
   }, [reload]);
 
@@ -136,21 +157,6 @@ export function useLibrary() {
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
   }, [dialog]);
-
-  useEffect(() => {
-    const media = matchMedia("(prefers-color-scheme: dark)");
-    const apply = () => {
-      document.documentElement.dataset.theme =
-        data.settings.theme === "system"
-          ? media.matches
-            ? "dark"
-            : "light"
-          : data.settings.theme;
-    };
-    apply();
-    media.addEventListener("change", apply);
-    return () => media.removeEventListener("change", apply);
-  }, [data.settings.theme]);
 
   useEffect(() => {
     if (!notice) return;
@@ -276,15 +282,18 @@ export function useLibrary() {
     );
   }, [data.groups, query, view]);
 
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const foldedSet = useMemo(() => new Set(folded), [folded]);
+
   const selectionGroups = useMemo(
     () =>
       data.groups
         .map((g) => ({
           ...g,
-          items: g.items.filter((t) => selected.includes(t.id)),
+          items: g.items.filter((t) => selectedSet.has(t.id)),
         }))
         .filter((g) => g.items.length > 0),
-    [data.groups, selected],
+    [data.groups, selectedSet],
   );
 
   const scopeGroups = selected.length ? selectionGroups : groups;
@@ -322,6 +331,27 @@ export function useLibrary() {
       patch: { starred?: boolean; quick?: boolean; task?: "todo" | "done" | null },
     ) => action({ type: "item", id: groupId, url, patch }),
     [action],
+  );
+
+  const patchItems = useCallback(
+    (
+      targets: { groupId: string; urls: string[] }[],
+      patch: { starred?: boolean; quick?: boolean; task?: "todo" | "done" | null },
+      successLabel: string,
+    ) =>
+      run(async () => {
+        for (const t of targets) {
+          if (t.urls.length) {
+            await request({
+              type: "items-patch",
+              id: t.groupId,
+              urls: t.urls,
+              patch,
+            });
+          }
+        }
+      }, successLabel),
+    [run],
   );
 
   const renameItem = useCallback(
@@ -494,8 +524,10 @@ export function useLibrary() {
     query,
     setQuery,
     selected,
+    selectedSet,
     setSelected,
     folded,
+    foldedSet,
     setFolded,
     dialog,
     setDialog,
@@ -536,6 +568,7 @@ export function useLibrary() {
     toggleFoldAll,
     patchGroup,
     patchItem,
+    patchItems,
     renameItem,
     renameGroup,
     copyGroups,

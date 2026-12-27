@@ -42,3 +42,10 @@
 - `npm run check` 与 `npm test` 通过，52 项测试全部成功（书签适配层 25 项、后台与消息边界 25 项、Vim 指令解析与补全 2 项）。
 - `npm run package:github` 通过，Chromium 与 Firefox manifest 均为 0.4.0；ZIP 解压目录核验与 `SHA256SUMS.txt` 校验通过。
 - Firefox 附件仍为未签名测试包，只能通过 `about:debugging` 临时加载；Chrome/Edge 附件需解压后在开发者模式加载。真实浏览器实机与跨设备同步仍需按 `TESTING.md` 验收。
+
+## 2026-12-27 v0.4.1 性能优化、交互修复与前端模块化
+
+- 发布内容：后端 `group(id)` 定向查询、`items-patch` 批量元信息写入、同组排序跳过冗余写、归档 URL 规范化校验与 `tabGroups` 容错、`storage.onChanged` 按 key 过滤消除切标签误重载、全部 `openLibrary` 入口记录前页、`reorder(toTop)` 修复首组锁定时置顶报错；前端修复中文 IME 回车误触发、对齐 `keepRestored` 设置、恢复 `quick` 快捷列表与 `?popup=1` 默认视图、同步首启配色与 `settings.theme`、修复 `V-LINE` 悬停光标失同步，并将 `RetroTerminal` 拆分为独立模块配合 `Set` 与 `React.memo` 优化渲染。
+- `npm test` 与 `npm run check` 通过，65 项测试全部成功（书签适配层 30 项、后台与消息边界 28 项、演示模式与 IME 3 项、Vim 指令 2 项、2D 空间导航 2 项）；`npm audit --omit=dev` 报告 0 个生产依赖漏洞。
+- `npm run package:github` 通过，Chromium 与 Firefox manifest 均为 0.4.1；两个 ZIP 包均通过目录结构核验（11 项、无私钥或源码映射）与 `SHA256SUMS.txt` SHA-256 校验。
+- 本机环境未安装 `web-ext`，未执行 `web-ext lint`；Firefox 附件仍为未签名测试包，仅用于临时加载，真实浏览器实机与跨设备同步仍需按 `TESTING.md` 验收。

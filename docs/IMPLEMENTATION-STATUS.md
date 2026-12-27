@@ -1,6 +1,6 @@
 # 当前实现与差异
 
-更新：2026-09-27。基线见 [ONETAB-FEATURES.md](ONETAB-FEATURES.md)。当前上架名为「栖签」，书签目录与元信息中的 BetterTab 标识保留以兼容旧数据。
+更新：2026-12-27。基线见 [ONETAB-FEATURES.md](ONETAB-FEATURES.md)。当前上架名为「栖签」（v0.4.1），书签目录与元信息中的 BetterTab 标识保留以兼容旧数据。
 
 | 编号 | 状态 | 实现说明 |
 | --- | --- | --- |
@@ -19,7 +19,7 @@
 | D01 | 已实现 | 真实链接为 Chrome 书签；设置、错误提示存在本地扩展存储 |
 | D02 | 按需求替代 | Chrome 账号书签同步，不提供 OneTab 的端到端加密云服务或云端版本备份 |
 | D03 | 已实现，跨设备待实测 | 增量书签操作、全事件监听、多个根目录兼容；同步期间 Chrome 自行处理冲突 |
-| U01–U03 | 已实现 | 明暗/系统主题、选项面板、一至三列持久布局；按选择统一 shadcn/ui 风格并移除顶部统计 |
+| U01–U03 | 已实现 | 终端 TUI 界面、6 套配色与明暗/系统模式同步、选项面板、1–3 栏持久布局、Vim 快捷键与 `:Cmdline` 命令系统 |
 
 ## 已验证
 
@@ -49,6 +49,6 @@
 
 以上差异意味着当前不能宣称已 100% 复刻 OneTab。后续应根据用户选择的界面与对标版本继续收敛。
 
-## 0.3.0 跨浏览器状态
+## 0.4.1 跨浏览器状态
 
-Chrome/Edge 使用 Manifest V3 service worker；Firefox 使用 Manifest V3 background scripts，最低 Firefox 142。40 项原测试加 Edge 收藏夹入口测试，共 41 项通过。Firefox 156 临时安装和 Edge 临时启动已完成；三个浏览器在 0.3.0 上的完整 UI、自检与双设备同步尚未验收。Firefox 未签名 ZIP 不能长期安装；需 Mozilla unlisted 签名 XPI。Chrome、Edge、Firefox 的账号书签不会跨厂商自动同步，JSON 完整备份可用于迁移。GitHub v0.3.0 是预发布。
+Chrome/Edge 使用 Manifest V3 service worker；Firefox 使用 Manifest V3 background scripts，最低 Firefox 142。当前界面已演进为 Vim 原生终端 TUI，并完成后端定向查询、批量元信息写入、事件防抖/key 过滤与前端模块化渲染优化。Firefox 未签名 ZIP 仍只能临时加载；常规安装需 Mozilla unlisted 签名 XPI。Chrome、Edge、Firefox 的账号书签不会跨厂商自动同步，JSON 完整备份可用于迁移。三个浏览器在当前版本上的完整 UI、自检与双设备同步仍需按 `TESTING.md` 实机验收。

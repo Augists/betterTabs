@@ -119,6 +119,16 @@ export function GroupMenu({
             <button
               type="button"
               role="menuitem"
+              disabled={group.meta.locked}
+              onClick={() =>
+                void lib.patchGroup(group, { quick: !group.meta.quick })
+              }
+            >
+              {group.meta.quick ? "移出快捷列表 (Q)" : "加入快捷列表 (Q)"}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
               onClick={() =>
                 void lib.patchGroup(group, { locked: !group.meta.locked })
               }
@@ -128,13 +138,13 @@ export function GroupMenu({
             <button
               type="button"
               role="menuitem"
-              disabled={group.meta.locked || lib.groups[0]?.id === group.id}
+              disabled={group.meta.locked}
               onClick={() =>
                 void lib.action(
                   {
                     type: "reorder",
                     id: group.id,
-                    before: lib.groups[0].id,
+                    toTop: true,
                   },
                   "已移到最前",
                 )

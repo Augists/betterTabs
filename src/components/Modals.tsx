@@ -532,8 +532,12 @@ export function AppModals({
             打开资料库：<code>Alt + Shift + B</code> · 切回上页：
             <code>:w / :q / :back</code>
             <br />
-            打开标签：<code>o / Enter</code>（保留）·{" "}
-            <code>p / Shift+Enter</code>（移除）
+            打开标签：<code>Enter / 点击</code>（遵循「恢复后保留归档」设置，
+            <code>Shift</code> 反转）· <code>o</code>（始终保留）·{" "}
+            <code>p</code>（始终移除）
+            <br />
+            标记整理：<code>s / S</code> 星标 · <code>q / Q</code> 快捷列表 ·{" "}
+            <code>t</code> 待办状态
             <br />
             编辑改名：<code>i/I</code> 开头 · <code>a/A</code> 结尾 ·{" "}
             <code>r/R</code> 标签/分组 · <code>?</code> 完整速查

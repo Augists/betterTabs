@@ -113,6 +113,44 @@ describe('extension messaging boundary', () => {
     expect(api.tabs.update).toHaveBeenCalledWith(11, { active: true });
     expect(api.windows.update).toHaveBeenCalledWith(1, { focused: true });
   });
+  it('remembers active non-library tab when opening library via command or context menu', async () => {
+    const { api, storage } = fixture();
+    const worker = registerBackground(api);
+    api.commands.onCommand.emit('open-library');
+    await worker.idle();
+    expect(storage.lastActiveTab).toEqual({ tabId: 10, windowId: 1 });
+  });
+  it('supports moving an unlocked group to top even when the first group is locked', async () => {
+    const { api, repo } = fixture();
+    const worker = registerBackground(api);
+    const bottom = await repo.create('Bottom', []);
+    const lockedTop = await repo.create('LockedTop', [], { locked: true });
+    expect((await repo.snapshot()).groups.map((g) => g.id)).toEqual([lockedTop, bottom]);
+    await worker.dispatch({ type: 'reorder', id: bottom, toTop: true });
+    expect((await repo.snapshot()).groups.map((g) => g.id)).toEqual([bottom, lockedTop]);
+    await expect(worker.dispatch({ type: 'reorder', id: lockedTop, toTop: true })).rejects.toThrow('解锁');
+    expect(() => validateMessage({ type: 'reorder', id: bottom })).toThrow();
+    expect(() => validateMessage({ type: 'reorder', id: bottom, before: lockedTop, toTop: true })).toThrow();
+  });
+  it('validates and dispatches batch items-patch in one write', async () => {
+    const { api, repo } = fixture();
+    const worker = registerBackground(api);
+    const id = await repo.create('G', [
+      { title: 'A', url: 'https://a.test/' },
+      { title: 'B', url: 'https://b.test/' },
+    ]);
+    api.bookmarks.update.mockClear();
+    await worker.dispatch({
+      type: 'items-patch',
+      id,
+      urls: ['https://a.test/', 'https://b.test/'],
+      patch: { task: 'todo', quick: true },
+    });
+    expect(api.bookmarks.update).toHaveBeenCalledTimes(1);
+    const g = await repo.group(id);
+    expect(g.items.every((t) => t.task === 'todo' && t.quick)).toBe(true);
+    expect(() => validateMessage({ type: 'items-patch', id, urls: [], patch: { starred: true } })).toThrow();
+  });
 });
 describe('bookmarks portability and ordering',()=>{
   it('finds renamed roots using the portable marker',async()=>{

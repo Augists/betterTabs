@@ -28,11 +28,21 @@ export type Message =
       before?: string;
       index?: number;
     }
-  | { type: "reorder"; id: string; before: string }
+  | { type: "reorder"; id: string; before?: string; toTop?: boolean }
   | {
       type: "item";
       id: string;
       url: string;
+      patch: {
+        starred?: boolean;
+        quick?: boolean;
+        task?: "todo" | "done" | null;
+      };
+    }
+  | {
+      type: "items-patch";
+      id: string;
+      urls: string[];
       patch: {
         starred?: boolean;
         quick?: boolean;
@@ -104,7 +114,10 @@ export function validateMessage(value: unknown): Message {
         optional(m.index, integer);
       break;
     case "reorder":
-      valid = string(m.id) && string(m.before);
+      valid =
+        string(m.id) &&
+        ((string(m.before) && m.toTop === undefined) ||
+          (m.toTop === true && m.before === undefined));
       break;
     case "create":
       valid = optional(
@@ -129,6 +142,19 @@ export function validateMessage(value: unknown): Message {
       valid =
         string(m.id) &&
         string(m.url) &&
+        object(m.patch) &&
+        Object.entries(m.patch).every(([k, v]) =>
+          k === "task"
+            ? v === null || v === "todo" || v === "done"
+            : ["starred", "quick"].includes(k) && typeof v === "boolean",
+        );
+      break;
+    case "items-patch":
+      valid =
+        string(m.id) &&
+        Array.isArray(m.urls) &&
+        m.urls.length > 0 &&
+        ids(m.urls) &&
         object(m.patch) &&
         Object.entries(m.patch).every(([k, v]) =>
           k === "task"

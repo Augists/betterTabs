@@ -973,6 +973,15 @@
   flex-shrink: 0;
 }
 
+.tui-flag-quick {
+  padding: 0 4px;
+  background: color-mix(in srgb, var(--t-cyan) 16%, transparent);
+  color: var(--t-cyan);
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
 .tui-flag-lock {
   padding: 0 4px;
   background: color-mix(in srgb, var(--t-red) 18%, transparent);
@@ -1178,6 +1187,14 @@
   font-weight: 700;
   color: var(--t-green);
   border: 1px solid color-mix(in srgb, var(--t-green) 50%, transparent);
+}
+
+.tui-badge-quick {
+  padding: 0 4px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--t-cyan);
+  border: 1px solid color-mix(in srgb, var(--t-cyan) 50%, transparent);
 }
 
 .tui-badge-star {
