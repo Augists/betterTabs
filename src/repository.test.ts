@@ -92,6 +92,21 @@ describe("restoration and organization", () => {
     await repo.restore(id);
     expect((await repo.group(id)).items).toHaveLength(0);
   });
+  it("retains bookmarks if the group is trashed while tabs are opening", async () => {
+    const { repo, api } = fixture();
+    const id = await repo.create("G", [{ title: "A", url: "https://a.test/" }]);
+    api.tabs.create.mockImplementationOnce(async () => {
+      // Simulate bookmark sync changing the group mid-restore.
+      await repo.trash(id);
+      return { id: 51 };
+    });
+
+    expect(await repo.restore(id)).toBe(1);
+    expect(api.bookmarks.remove).not.toHaveBeenCalled();
+    const group = await repo.group(id);
+    expect(group.meta.trashed).toBe(true);
+    expect(group.items).toHaveLength(1);
+  });
   it("moves deleted items to a recoverable group", async () => {
     const { repo } = fixture();
     const id = await repo.create("G", [{ title: "A", url: "https://a.test/" }]);
