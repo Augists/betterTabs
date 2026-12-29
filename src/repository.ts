@@ -450,7 +450,7 @@ export class Repository {
       const metaNode = children.find((n) => n.url?.startsWith(META_URL));
       const latestMeta = readMeta(metaNode?.url);
       const isLocked = latestMeta ? !!latestMeta.locked : !!metaNode;
-      if (!isLocked) {
+      if (!isLocked && !latestMeta?.trashed) {
         const byId = new Map(children.map((n) => [n.id, n]));
         const removedIds = new Set<string>();
         for (const t of opened) {
